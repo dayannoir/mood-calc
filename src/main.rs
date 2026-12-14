@@ -1,193 +1,27 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
+mod calculator;
+mod character;
+
+use calculator::{Calculator, KeyAction, Mood};
+use character::CharacterRenderer;
+use eframe::egui::{
+    self, Align, Color32, FontId, Key, Layout, Pos2, Rect, Sense, Stroke, TextStyle, Vec2,
+};
 use std::time::Duration;
 
-#[derive(Clone, Copy, PartialEq)]
-enum Mood {
-    Happy,
-    Thinking,
-    Tired,
-    Angry,
-    Sad,
-}
-
-impl Mood {
-    fn label(self) -> &'static str {
-        match self {
-            Mood::Happy => "HAPPY",
-            Mood::Thinking => "THINKING",
-            Mood::Tired => "TIRED",
-            Mood::Angry => "ANGRY",
-            Mood::Sad => "SAD",
-        }
-    }
-
-    fn color(self) -> Color32 {
-        match self {
-            Mood::Happy => Color32::from_rgb(105, 220, 150),
-            Mood::Thinking => Color32::from_rgb(115, 190, 245),
-            Mood::Tired => Color32::from_rgb(245, 200, 100),
-            Mood::Angry => Color32::from_rgb(245, 110, 105),
-            Mood::Sad => Color32::from_rgb(150, 160, 245),
-        }
-    }
-
-    fn after_calculation(expression: &str, result: f64) -> Self {
-        let operators = expression
-            .chars()
-            .filter(|ch| "+-*/^".contains(*ch))
-            .count();
-
-        if operators >= 4 {
-            Mood::Angry
-        } else if operators >= 2 {
-            Mood::Tired
-        } else if result < 0.0 {
-            Mood::Sad
-        } else {
-            Mood::Happy
-        }
-    }
-}
-
 struct MoodCalc {
-    expression: String,
-    result: String,
-    mood: Mood,
-    message: String,
-    just_calculated: bool,
-    calculations: u32,
-    dance_until: Option<f64>,
+    calculator: Calculator,
+    renderer: CharacterRenderer,
 }
 
 impl Default for MoodCalc {
     fn default() -> Self {
         Self {
-            expression: String::new(),
-            result: "0".to_owned(),
-            mood: Mood::Happy,
-            message: "Ready for some questionable math?".to_owned(),
-            just_calculated: false,
-            calculations: 0,
-            dance_until: None,
+            calculator: Calculator::default(),
+            renderer: CharacterRenderer::default(),
         }
     }
-}
-
-impl MoodCalc {
-    fn press(&mut self, key: &str, now: f64) {
-        match key {
-            "clear" => {
-                *self = Self::default();
-            }
-            "backspace" => {
-                if self.just_calculated {
-                    if self.result == "Error" {
-                        self.expression.clear();
-                    } else {
-                        self.expression = self.result.clone();
-                    }
-                    self.just_calculated = false;
-                }
-
-                self.expression.pop();
-                self.result.clear();
-                self.mood = Mood::Thinking;
-                self.message = "Editing... this is serious.".to_owned();
-                self.dance_until = None;
-            }
-            "=" => self.calculate(now),
-            _ => {
-                if self.just_calculated {
-                    let is_operator = matches!(key, "+" | "-" | "*" | "/");
-
-                    if self.result != "Error" && is_operator {
-                        self.expression = self.result.clone();
-                    } else {
-                        self.expression.clear();
-                    }
-
-                    self.just_calculated = false;
-                }
-
-                self.expression.push_str(key);
-                self.result.clear();
-                self.mood = Mood::Thinking;
-                self.message = "Wait... I'm pretending to be a genius.".to_owned();
-                self.dance_until = None;
-            }
-        }
-    }
-
-    fn calculate(&mut self, now: f64) {
-        if self.expression.trim().is_empty() {
-            return;
-        }
-
-        let input = self.expression.clone();
-
-        match meval::eval_str(&input) {
-            Ok(value) if value.is_finite() => {
-                self.calculations += 1;
-                self.result = format_number(value);
-                self.mood = Mood::after_calculation(&input, value);
-
-                let mood_message = match self.mood {
-                    Mood::Happy => "That was easy. I barely woke up.",
-                    Mood::Thinking => "Let me think about that.",
-                    Mood::Tired => "My brain needs a coffee.",
-                    Mood::Angry => "I want to speak to the math manager.",
-                    Mood::Sad => "A negative answer. Mood checks out.",
-                };
-                self.message = mood_message.to_owned();
-                self.just_calculated = true;
-
-                let should_dance =
-                    self.calculations % 6 == 0 || rand::random::<u8>() % 6 == 0;
-
-                if should_dance {
-                    self.dance_until = Some(now + 2.8);
-                    self.message = "Correct answer. Tiny dance break!".to_owned();
-                } else {
-                    self.dance_until = None;
-                }
-            }
-            _ => {
-                self.result = "Error".to_owned();
-                self.mood = Mood::Angry;
-                self.message = "Math error. I'm blaming the buttons.".to_owned();
-                self.just_calculated = true;
-                self.dance_until = None;
-            }
-        }
-    }
-}
-
-fn format_number(value: f64) -> String {
-    if value == 0.0 {
-        return "0".to_owned();
-    }
-
-    if value.abs() >= 1_000_000_000_000.0 || value.abs() < 0.000_000_1 {
-        return format!("{:.5e}", value);
-    }
-
-    if value.fract() == 0.0 {
-        return format!("{:.0}", value);
-    }
-
-    let mut text = format!("{:.8}", value);
-
-    while text.ends_with('0') {
-        text.pop();
-    }
-
-    if text.ends_with('.') {
-        text.pop();
-    }
-
-    text
 }
 
 impl eframe::App for MoodCalc {
@@ -196,457 +30,565 @@ impl eframe::App for MoodCalc {
 
         let now = ctx.input(|input| input.time);
 
-        if self.dance_until.map_or(false, |end| now >= end) {
-            self.dance_until = None;
+        if self
+            .calculator
+            .dance_until
+            .map_or(false, |end| now >= end)
+        {
+            self.calculator.dance_until = None;
         }
 
-        let dancing = self.dance_until.is_some();
+        let dancing = self.calculator.dance_until.is_some();
 
-        let keys: [[(&str, &str); 4]; 5] = [
-            [("C", "clear"), ("DEL", "backspace"), ("(", "("), (")", ")")],
-            [("7", "7"), ("8", "8"), ("9", "9"), ("÷", "/")],
-            [("4", "4"), ("5", "5"), ("6", "6"), ("×", "*")],
-            [("1", "1"), ("2", "2"), ("3", "3"), ("−", "-")],
-            [("0", "0"), (".", "."), ("=", "="), ("+", "+")],
-        ];
+        self.renderer.update(now, dancing);
+        handle_keyboard(ctx, &mut self.calculator, now);
 
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::none()
-                    .fill(Color32::from_rgb(25, 29, 45))
-                    .inner_margin(16.0),
+                    .fill(Color32::from_rgb(9, 12, 25))
+                    .inner_margin(14.0),
             )
             .show(ctx, |ui| {
+                let available = ui.available_size();
+
                 ui.vertical_centered(|ui| {
-                    ui.label(
-                        egui::RichText::new("MOOD CALC")
-                            .size(30.0)
-                            .strong()
-                            .color(Color32::from_rgb(245, 190, 115)),
-                    );
-                    ui.label("A calculator with an emotional support human.");
-                });
+                    draw_header(ui, self.calculator.mood, dancing);
 
-                ui.add_space(8.0);
-                ui.separator();
-                ui.add_space(12.0);
+                    ui.add_space(8.0);
 
-                ui.columns(2, |columns| {
-                    columns[0].vertical_centered(|ui| {
-                        let (rect, _) =
-                            ui.allocate_exact_size(Vec2::new(280.0, 285.0), Sense::hover());
-
-                        draw_character(ui.painter(), rect, self.mood, dancing, now);
-
-                        let status = if dancing {
-                            "DANCE BREAK!"
-                        } else {
-                            self.mood.label()
-                        };
-
-                        let status_color = if dancing {
-                            Color32::from_rgb(255, 190, 90)
-                        } else {
-                            self.mood.color()
-                        };
-
-                        ui.label(
-                            egui::RichText::new(status)
-                                .size(22.0)
-                                .strong()
-                                .color(status_color),
+                    if available.width < 690.0 {
+                        draw_mobile_layout(
+                            ui,
+                            &mut self.calculator,
+                            &self.renderer,
+                            dancing,
+                            now,
                         );
-                        ui.label(self.message.as_str());
-                    });
-
-                    columns[1].vertical_centered(|ui| {
-                        ui.add_space(12.0);
-                        ui.label("EXPRESSION");
-
-                        let expression = if self.expression.is_empty() {
-                            "0".to_owned()
-                        } else {
-                            self.expression.clone()
-                        };
-
-                        ui.label(
-                            egui::RichText::new(expression)
-                                .size(22.0)
-                                .color(Color32::from_rgb(220, 225, 240)),
+                    } else {
+                        draw_desktop_layout(
+                            ui,
+                            &mut self.calculator,
+                            &self.renderer,
+                            dancing,
+                            now,
                         );
-
-                        let answer = if self.result.is_empty() {
-                            "—".to_owned()
-                        } else {
-                            self.result.clone()
-                        };
-
-                        ui.label(
-                            egui::RichText::new(format!("= {answer}"))
-                                .size(30.0)
-                                .strong()
-                                .color(Color32::from_rgb(245, 190, 115)),
-                        );
-
-                        ui.add_space(12.0);
-
-                        egui::Grid::new("calculator_keys")
-                            .spacing(Vec2::new(7.0, 7.0))
-                            .show(ui, |ui| {
-                                for row in keys.iter() {
-                                    for &(label, action) in row.iter() {
-                                        let fill = match action {
-                                            "clear" | "backspace" => {
-                                                Color32::from_rgb(100, 70, 120)
-                                            }
-                                            "=" => Color32::from_rgb(210, 115, 65),
-                                            "+" | "-" | "*" | "/" | "(" | ")" => {
-                                                Color32::from_rgb(60, 85, 120)
-                                            }
-                                            _ => Color32::from_rgb(45, 55, 78),
-                                        };
-
-                                        let button = egui::Button::new(
-                                            egui::RichText::new(label).size(19.0).strong(),
-                                        )
-                                        .fill(fill);
-
-                                        if ui
-                                            .add_sized(Vec2::new(65.0, 48.0), button)
-                                            .clicked()
-                                        {
-                                            self.press(action, now);
-                                        }
-                                    }
-
-                                    ui.end_row();
-                                }
-                            });
-
-                        ui.add_space(10.0);
-                        ui.label("Sometimes the answer comes with a dance.");
-                    });
+                    }
                 });
             });
 
-        let repaint_delay = if dancing {
-            Duration::from_millis(33)
+        ctx.request_repaint_after(if dancing {
+            Duration::from_millis(16)
         } else {
-            Duration::from_millis(120)
-        };
-
-        ctx.request_repaint_after(repaint_delay);
+            Duration::from_millis(50)
+        });
     }
 }
 
-fn draw_character(
+fn draw_header(ui: &mut egui::Ui, mood: Mood, dancing: bool) {
+    ui.horizontal(|ui| {
+        ui.label(
+            egui::RichText::new("✦")
+                .size(28.0)
+                .color(Color32::from_rgb(255, 209, 102)),
+        );
+
+        ui.vertical(|ui| {
+            ui.label(
+                egui::RichText::new("MOOD CALC")
+                    .font(FontId::proportional(29.0))
+                    .strong()
+                    .color(Color32::from_rgb(245, 247, 255)),
+            );
+
+            ui.label(
+                egui::RichText::new("A calculator with emotional support")
+                    .font(FontId::proportional(13.0))
+                    .color(Color32::from_rgb(142, 153, 181)),
+            );
+        });
+
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let status = if dancing { "DANCING!" } else { mood.label() };
+
+            draw_glow_pill(ui, status, mood.color());
+        });
+    });
+}
+
+fn draw_glow_pill(ui: &mut egui::Ui, text: &str, color: Color32) {
+    let galley = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        FontId::proportional(13.0),
+        Color32::WHITE,
+    );
+
+    let desired = Vec2::new(galley.size().x + 28.0, 32.0);
+    let (rect, response) = ui.allocate_exact_size(desired, Sense::hover());
+
+    ui.painter().rect_filled(
+        rect,
+        16.0,
+        Color32::from_rgb(22, 28, 48),
+    );
+    ui.painter().rect_stroke(
+        rect,
+        16.0,
+        Stroke::new(1.0, color.gamma_multiply(0.65)),
+    );
+    ui.painter().circle_filled(
+        rect.left_center() + Vec2::new(13.0, 0.0),
+        4.0,
+        color,
+    );
+
+    ui.painter().galley(
+        rect.left_center() + Vec2::new(22.0, 0.0),
+        galley,
+        Color32::WHITE,
+    );
+
+    let _ = response;
+}
+
+fn draw_desktop_layout(
+    ui: &mut egui::Ui,
+    calculator: &mut Calculator,
+    renderer: &CharacterRenderer,
+    dancing: bool,
+    now: f64,
+) {
+    ui.horizontal_top(|ui| {
+        ui.add_space(4.0);
+
+        ui.vertical(|ui| {
+            ui.add_space(2.0);
+            draw_character_panel(ui, renderer, calculator, dancing, now);
+            ui.add_space(10.0);
+            draw_message_panel(ui, calculator.mood);
+        });
+
+        ui.add_space(12.0);
+
+        ui.vertical(|ui| {
+            ui.add_space(2.0);
+            draw_display_panel(ui, calculator);
+            ui.add_space(12.0);
+            draw_keypad(ui, calculator, now);
+        });
+    });
+}
+
+fn draw_mobile_layout(
+    ui: &mut egui::Ui,
+    calculator: &mut Calculator,
+    renderer: &CharacterRenderer,
+    dancing: bool,
+    now: f64,
+) {
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            draw_display_panel(ui, calculator);
+        });
+
+        ui.add_space(9.0);
+
+        ui.vertical(|ui| {
+            draw_character_panel(ui, renderer, calculator, dancing, now);
+        });
+    });
+
+    ui.add_space(9.0);
+    draw_message_panel(ui, calculator.mood);
+    ui.add_space(9.0);
+    draw_keypad(ui, calculator, now);
+}
+
+fn draw_character_panel(
+    ui: &mut egui::Ui,
+    renderer: &CharacterRenderer,
+    calculator: &Calculator,
+    dancing: bool,
+    now: f64,
+) {
+    let desired = if ui.available_width() > 650.0 {
+        Vec2::new(320.0, 420.0)
+    } else {
+        Vec2::new(245.0, 310.0)
+    };
+
+    let (rect, _) = ui.allocate_exact_size(desired, Sense::hover());
+
+    draw_neon_frame(ui.painter(), rect, calculator.mood.color());
+
+    let inset = 5.0;
+
+    let stage_rect = Rect::from_min_max(
+        rect.left_top() + Vec2::splat(inset),
+        rect.right_bottom() - Vec2::splat(inset),
+    );
+
+    renderer.draw(
+        ui.painter(),
+        stage_rect,
+        calculator.mood,
+        dancing,
+        now,
+    );
+}
+
+fn draw_neon_frame(
     painter: &egui::Painter,
     rect: Rect,
-    mood: Mood,
-    dancing: bool,
-    time: f64,
+    color: Color32,
 ) {
-    painter.rect_filled(rect, 20.0, Color32::from_rgb(38, 44, 65));
+    painter.rect_filled(
+        rect,
+        22.0,
+        Color32::from_rgb(15, 20, 37),
+    );
+
+    for (offset, alpha) in [(0.0_f32, 0.16_f32), (3.0, 0.07)] {
+        painter.rect_stroke(
+            rect.expand(offset),
+            22.0,
+            Stroke::new(2.0, color.gamma_multiply(alpha)),
+        );
+    }
+
     painter.rect_stroke(
         rect,
-        20.0,
-        Stroke::new(1.0, Color32::from_rgb(65, 75, 100)),
+        22.0,
+        Stroke::new(1.5, color.gamma_multiply(0.75)),
     );
-
-    let center = rect.center();
-    let cx = center.x;
-
-    let wave = if dancing {
-        (time * 9.0).sin() as f32
-    } else {
-        0.0
-    };
-    let hop = if dancing {
-        wave.abs() * 8.0
-    } else {
-        ((time * 1.7).sin() * 1.5) as f32
-    };
-
-    let skin = Color32::from_rgb(245, 190, 150);
-    let hair = Color32::from_rgb(60, 40, 45);
-    let ink = Color32::from_rgb(45, 35, 45);
-    let shirt = Color32::from_rgb(100, 165, 225);
-    let pants = Color32::from_rgb(55, 65, 100);
-    let shoes = Color32::from_rgb(45, 40, 50);
-
-    let body_y = center.y + 32.0 - hop;
-    let head = Pos2::new(cx, center.y - 49.0 - hop);
-
-    // Shadow
-    painter.rect_filled(
-        Rect::from_center_size(
-            Pos2::new(cx, center.y + 127.0),
-            Vec2::new(100.0, 12.0),
-        ),
-        6.0,
-        Color32::from_rgb(28, 32, 48),
-    );
-
-    // Legs
-    let kick = if dancing { wave * 8.0 } else { 0.0 };
-    let lift = if dancing { wave * 5.0 } else { 0.0 };
-
-    let left_foot = Pos2::new(cx - 28.0 + kick, center.y + 118.0 - hop + lift);
-    let right_foot = Pos2::new(cx + 28.0 - kick, center.y + 118.0 - hop - lift);
-
-    painter.line_segment(
-        [Pos2::new(cx - 17.0, body_y + 30.0), left_foot],
-        Stroke::new(8.0, pants),
-    );
-    painter.line_segment(
-        [Pos2::new(cx + 17.0, body_y + 30.0), right_foot],
-        Stroke::new(8.0, pants),
-    );
-    painter.line_segment(
-        [left_foot, Pos2::new(left_foot.x - 9.0, left_foot.y)],
-        Stroke::new(8.0, shoes),
-    );
-    painter.line_segment(
-        [right_foot, Pos2::new(right_foot.x + 9.0, right_foot.y)],
-        Stroke::new(8.0, shoes),
-    );
-
-    // Arms
-    let left_hand = if dancing {
-        Pos2::new(cx - 76.0, body_y - 43.0 + wave * 10.0)
-    } else {
-        Pos2::new(cx - 73.0, body_y + 28.0)
-    };
-
-    let right_hand = if dancing {
-        Pos2::new(cx + 76.0, body_y - 43.0 - wave * 10.0)
-    } else {
-        Pos2::new(cx + 73.0, body_y + 28.0)
-    };
-
-    painter.line_segment(
-        [Pos2::new(cx - 30.0, body_y - 17.0), left_hand],
-        Stroke::new(8.0, skin),
-    );
-    painter.line_segment(
-        [Pos2::new(cx + 30.0, body_y - 17.0), right_hand],
-        Stroke::new(8.0, skin),
-    );
-    painter.circle_filled(left_hand, 6.0, skin);
-    painter.circle_filled(right_hand, 6.0, skin);
-
-    // Neck and body
-    painter.rect_filled(
-        Rect::from_center_size(
-            Pos2::new(cx, body_y - 37.0),
-            Vec2::new(20.0, 24.0),
-        ),
-        6.0,
-        skin,
-    );
-
-    let body = Rect::from_center_size(
-        Pos2::new(cx, body_y),
-        Vec2::new(72.0, 78.0),
-    );
-    painter.rect_filled(body, 17.0, shirt);
-    painter.rect_stroke(body, 17.0, Stroke::new(2.0, Color32::from_rgb(70, 120, 180)));
-    painter.circle_filled(
-        Pos2::new(cx, body_y + 2.0),
-        5.0,
-        Color32::from_rgb(255, 225, 130),
-    );
-
-    // Head and hair
-    painter.circle_filled(head, 42.0, skin);
-    painter.circle_stroke(head, 42.0, Stroke::new(2.0, ink));
-
-    painter.rect_filled(
-        Rect::from_center_size(
-            Pos2::new(cx, head.y - 28.0),
-            Vec2::new(54.0, 24.0),
-        ),
-        10.0,
-        hair,
-    );
-    painter.circle_filled(Pos2::new(cx - 22.0, head.y - 27.0), 12.0, hair);
-    painter.circle_filled(Pos2::new(cx + 22.0, head.y - 27.0), 12.0, hair);
-
-    // Eyes
-    let eye_y = head.y - 3.0;
-    let eye_radius = if mood == Mood::Tired { 6.0 } else { 7.5 };
-    let pupil_shift = if mood == Mood::Thinking { 3.0 } else { 0.0 };
-    let blinking = time.rem_euclid(4.2) < 0.12;
-
-    for eye_x in [cx - 15.0, cx + 15.0] {
-        if blinking {
-            painter.line_segment(
-                [
-                    Pos2::new(eye_x - 5.0, eye_y),
-                    Pos2::new(eye_x + 5.0, eye_y),
-                ],
-                Stroke::new(2.5, ink),
-            );
-        } else {
-            painter.circle_filled(
-                Pos2::new(eye_x, eye_y),
-                eye_radius,
-                Color32::WHITE,
-            );
-            painter.circle_filled(
-                Pos2::new(eye_x + pupil_shift, eye_y + 1.0),
-                3.2,
-                ink,
-            );
-        }
-    }
-
-    // Eyebrows
-    match mood {
-        Mood::Happy => {}
-        Mood::Thinking => {
-            painter.line_segment(
-                [
-                    Pos2::new(cx - 24.0, eye_y - 12.0),
-                    Pos2::new(cx - 8.0, eye_y - 14.0),
-                ],
-                Stroke::new(3.0, ink),
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(cx + 8.0, eye_y - 10.0),
-                    Pos2::new(cx + 24.0, eye_y - 10.0),
-                ],
-                Stroke::new(3.0, ink),
-            );
-        }
-        Mood::Tired => {
-            painter.line_segment(
-                [
-                    Pos2::new(cx - 24.0, eye_y - 11.0),
-                    Pos2::new(cx - 8.0, eye_y - 10.0),
-                ],
-                Stroke::new(3.0, ink),
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(cx + 8.0, eye_y - 10.0),
-                    Pos2::new(cx + 24.0, eye_y - 11.0),
-                ],
-                Stroke::new(3.0, ink),
-            );
-        }
-        Mood::Angry => {
-            painter.line_segment(
-                [
-                    Pos2::new(cx - 25.0, eye_y - 14.0),
-                    Pos2::new(cx - 8.0, eye_y - 7.0),
-                ],
-                Stroke::new(3.5, ink),
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(cx + 8.0, eye_y - 7.0),
-                    Pos2::new(cx + 25.0, eye_y - 14.0),
-                ],
-                Stroke::new(3.5, ink),
-            );
-        }
-        Mood::Sad => {
-            painter.line_segment(
-                [
-                    Pos2::new(cx - 25.0, eye_y - 11.0),
-                    Pos2::new(cx - 8.0, eye_y - 16.0),
-                ],
-                Stroke::new(3.0, ink),
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(cx + 8.0, eye_y - 16.0),
-                    Pos2::new(cx + 25.0, eye_y - 11.0),
-                ],
-                Stroke::new(3.0, ink),
-            );
-        }
-    }
-
-    // Mouth
-    let mouth_y = head.y + 19.0;
-
-    match mood {
-        Mood::Happy => draw_polyline(
-            painter,
-            &[
-                Pos2::new(cx - 13.0, mouth_y),
-                Pos2::new(cx - 7.0, mouth_y + 7.0),
-                Pos2::new(cx, mouth_y + 9.0),
-                Pos2::new(cx + 7.0, mouth_y + 7.0),
-                Pos2::new(cx + 13.0, mouth_y),
-            ],
-            Stroke::new(3.0, ink),
-        ),
-        Mood::Thinking => draw_polyline(
-            painter,
-            &[
-                Pos2::new(cx - 12.0, mouth_y + 2.0),
-                Pos2::new(cx - 4.0, mouth_y),
-                Pos2::new(cx + 4.0, mouth_y + 4.0),
-                Pos2::new(cx + 12.0, mouth_y + 1.0),
-            ],
-            Stroke::new(3.0, ink),
-        ),
-        Mood::Tired => {
-            painter.line_segment(
-                [
-                    Pos2::new(cx - 10.0, mouth_y + 3.0),
-                    Pos2::new(cx + 10.0, mouth_y + 3.0),
-                ],
-                Stroke::new(3.0, ink),
-            );
-        }
-        Mood::Angry => draw_polyline(
-            painter,
-            &[
-                Pos2::new(cx - 12.0, mouth_y),
-                Pos2::new(cx - 5.0, mouth_y + 4.0),
-                Pos2::new(cx + 3.0, mouth_y),
-                Pos2::new(cx + 11.0, mouth_y + 4.0),
-            ],
-            Stroke::new(3.0, ink),
-        ),
-        Mood::Sad => draw_polyline(
-            painter,
-            &[
-                Pos2::new(cx - 12.0, mouth_y + 6.0),
-                Pos2::new(cx - 6.0, mouth_y),
-                Pos2::new(cx + 6.0, mouth_y),
-                Pos2::new(cx + 12.0, mouth_y + 6.0),
-            ],
-            Stroke::new(3.0, ink),
-        ),
-    }
-
-    if mood == Mood::Happy {
-        let blush = Color32::from_rgb(240, 145, 145);
-        painter.circle_filled(Pos2::new(cx - 27.0, head.y + 10.0), 4.0, blush);
-        painter.circle_filled(Pos2::new(cx + 27.0, head.y + 10.0), 4.0, blush);
-    }
 }
 
-fn draw_polyline(painter: &egui::Painter, points: &[Pos2], stroke: Stroke) {
-    for pair in points.windows(2) {
-        painter.line_segment([pair[0], pair[1]], stroke);
+fn draw_message_panel(ui: &mut egui::Ui, mood: Mood) {
+    let text = ui.input(|input| input.pointer.press_time());
+    let _ = text;
+
+    let message = match mood {
+        Mood::Happy => "That was easy. I barely woke up.",
+        Mood::Thinking => "Wait... I'm pretending to be a genius.",
+        Mood::Tired => "My brain needs a coffee.",
+        Mood::Angry => "I want to speak to the math manager.",
+        Mood::Sad => "A negative answer. Mood checks out.",
+    };
+
+    let height = 52.0;
+
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), height),
+        Sense::hover(),
+    );
+
+    ui.painter().rect_filled(
+        rect,
+        13.0,
+        Color32::from_rgb(20, 26, 46),
+    );
+    ui.painter().rect_stroke(
+        rect,
+        13.0,
+        Stroke::new(1.0, mood.color().gamma_multiply(0.42)),
+    );
+
+    ui.painter().text(
+        rect.left_center() + Vec2::new(15.0, 0.0),
+        Align2::left_center(),
+        message,
+        FontId::proportional(13.0),
+        Color32::from_rgb(205, 213, 235),
+    );
+}
+
+fn draw_display_panel(ui: &mut egui::Ui, calculator: &Calculator) {
+    let width = ui.available_width().min(430.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 132.0), Sense::hover());
+
+    ui.painter().rect_filled(
+        rect,
+        20.0,
+        Color32::from_rgb(11, 17, 32),
+    );
+
+    ui.painter().rect_stroke(
+        rect,
+        20.0,
+        Stroke::new(1.0, Color32::from_rgb(67, 83, 121)),
+    );
+
+    // Glass reflection.
+    ui.painter().rect_filled(
+        Rect::from_min_max(
+            rect.left_top() + Vec2::new(7.0, 7.0),
+            Pos2::new(rect.left() + rect.width() * 0.45, rect.top() + 45.0),
+        ),
+        14.0,
+        Color32::from_white_alpha(8),
+    );
+
+    let expression = if calculator.expression.is_empty() {
+        "0".to_owned()
+    } else {
+        calculator.expression.clone()
+    };
+
+    let answer = if calculator.result.is_empty() {
+        "—".to_owned()
+    } else {
+        calculator.result.clone()
+    };
+
+    ui.painter().text(
+        rect.left_top() + Vec2::new(19.0, 18.0),
+        Align2::left_top(),
+        expression,
+        FontId::proportional(20.0),
+        Color32::from_rgb(148, 163, 197),
+    );
+
+    ui.painter().text(
+        rect.right_bottom() + Vec2::new(-18.0, -15.0),
+        Align2::right_bottom(),
+        answer,
+        FontId::proportional(38.0),
+        Color32::from_rgb(255, 214, 104),
+    );
+}
+
+fn draw_keypad(
+    ui: &mut egui::Ui,
+    calculator: &mut Calculator,
+    now: f64,
+) {
+    let rows = [
+        [
+            KeyAction::Clear,
+            KeyAction::Backspace,
+            KeyAction::OpenParen,
+            KeyAction::CloseParen,
+            KeyAction::Power,
+        ],
+        [
+            KeyAction::Digit('7'),
+            KeyAction::Digit('8'),
+            KeyAction::Digit('9'),
+            KeyAction::Divide,
+            KeyAction::Percent,
+        ],
+        [
+            KeyAction::Digit('4'),
+            KeyAction::Digit('5'),
+            KeyAction::Digit('6'),
+            KeyAction::Multiply,
+            KeyAction::Decimal,
+        ],
+        [
+            KeyAction::Digit('1'),
+            KeyAction::Digit('2'),
+            KeyAction::Digit('3'),
+            KeyAction::Subtract,
+            KeyAction::Equals,
+        ],
+        [
+            KeyAction::Digit('0'),
+            KeyAction::Digit('0'),
+            KeyAction::Digit('0'),
+            KeyAction::Add,
+            KeyAction::Equals,
+        ],
+    ];
+
+    // Remove percent until it is implemented safely.
+    let rows = [
+        [
+            KeyAction::Clear,
+            KeyAction::Backspace,
+            KeyAction::OpenParen,
+            KeyAction::CloseParen,
+            KeyAction::Power,
+        ],
+        [
+            KeyAction::Digit('7'),
+            KeyAction::Digit('8'),
+            KeyAction::Digit('9'),
+            KeyAction::Divide,
+            KeyAction::Digit('0'),
+        ],
+        [
+            KeyAction::Digit('4'),
+            KeyAction::Digit('5'),
+            KeyAction::Digit('6'),
+            KeyAction::Multiply,
+            KeyAction::Decimal,
+        ],
+        [
+            KeyAction::Digit('1'),
+            KeyAction::Digit('2'),
+            KeyAction::Digit('3'),
+            KeyAction::Subtract,
+            KeyAction::Equals,
+        ],
+        [
+            KeyAction::Digit('0'),
+            KeyAction::Digit('0'),
+            KeyAction::Digit('0'),
+            KeyAction::Add,
+            KeyAction::Equals,
+        ],
+    ];
+
+    egui::Grid::new("keypad")
+        .spacing(Vec2::new(7.0, 7.0))
+        .show(ui, |ui| {
+            for row in rows.iter() {
+                for action in row.iter().copied() {
+                    if draw_3d_button(ui, action) {
+                        calculator.press(action, now);
+                    }
+                }
+                ui.end_row();
+            }
+        });
+}
+
+fn draw_3d_button(ui: &mut egui::Ui, action: KeyAction) -> bool {
+    let label = action.label();
+    let color = match action {
+        KeyAction::Clear => Color32::from_rgb(137, 77, 187),
+        KeyAction::Backspace => Color32::from_rgb(92, 91, 174),
+        KeyAction::Equals => Color32::from_rgb(238, 135, 56),
+        KeyAction::Add
+        | KeyAction::Subtract
+        | KeyAction::Multiply
+        | KeyAction::Divide
+        | KeyAction::Power
+        | KeyAction::OpenParen
+        | KeyAction::CloseParen => Color32::from_rgb(53, 125, 184),
+        _ => Color32::from_rgb(53, 64, 94),
+    };
+
+    let size = Vec2::new(61.0, 48.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+
+    let pressed = response.is_pointer_button_down_on();
+    let hovered = response.hovered();
+    let depth = if pressed { 2.0 } else { 5.0 };
+
+    // 3D bottom shadow.
+    ui.painter().rect_filled(
+        Rect::from_min_max(
+            rect.left_bottom() - Vec2::new(0.0, depth),
+            rect.right_bottom() + Vec2::new(0.0, depth),
+        ),
+        10.0,
+        color.gamma_multiply(0.38),
+    );
+
+    // Button face.
+    let face_color = if pressed {
+        color.gamma_multiply(0.78)
+    } else if hovered {
+        color.gamma_multiply(1.12)
+    } else {
+        color
+    };
+
+    ui.painter().rect_filled(rect, 10.0, face_color);
+
+    ui.painter().rect_stroke(
+        rect,
+        10.0,
+        Stroke::new(
+            1.0,
+            if hovered {
+                Color32::from_white_alpha(80)
+            } else {
+                Color32::from_white_alpha(32)
+            },
+        ),
+    );
+
+    // Top gloss.
+    ui.painter().rect_filled(
+        Rect::from_min_max(
+            rect.left_top() + Vec2::new(3.0, 3.0),
+            Pos2::new(rect.right() - 3.0, rect.top() + 15.0),
+        ),
+        7.0,
+        Color32::from_white_alpha(if pressed { 10 } else { 22 }),
+    );
+
+    ui.painter().text(
+        rect.center(),
+        Align2::centered(),
+        label,
+        FontId::proportional(19.0),
+        Color32::WHITE,
+    );
+
+    response.clicked()
+}
+
+fn handle_keyboard(
+    ctx: &egui::Context,
+    calculator: &mut Calculator,
+    now: f64,
+) {
+    let mut action = None;
+
+    ctx.input_mut(|input| {
+        for event in &input.events {
+            if let egui::Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                ..
+            } = event
+            {
+                action = match key {
+                    Key::Num0 => Some(KeyAction::Digit('0')),
+                    Key::Num1 => Some(KeyAction::Digit('1')),
+                    Key::Num2 => Some(KeyAction::Digit('2')),
+                    Key::Num3 => Some(KeyAction::Digit('3')),
+                    Key::Num4 => Some(KeyAction::Digit('4')),
+                    Key::Num5 => Some(KeyAction::Digit('5')),
+                    Key::Num6 => Some(KeyAction::Digit('6')),
+                    Key::Num7 => Some(KeyAction::Digit('7')),
+                    Key::Num8 => Some(KeyAction::Digit('8')),
+                    Key::Num9 => Some(KeyAction::Digit('9')),
+                    Key::Plus => Some(KeyAction::Add),
+                    Key::Minus => Some(KeyAction::Subtract),
+                    Key::Asterisk => Some(KeyAction::Multiply),
+                    Key::Slash => Some(KeyAction::Divide),
+                    Key::NumDecimal => Some(KeyAction::Decimal),
+                    Key::Enter | Key::Equals => Some(KeyAction::Equals),
+                    Key::Backspace => Some(KeyAction::Backspace),
+                    Key::Delete | Key::Escape => Some(KeyAction::Clear),
+                    Key::OpenBracket => Some(KeyAction::OpenParen),
+                    Key::CloseBracket => Some(KeyAction::CloseParen),
+                    _ => None,
+                };
+            }
+        }
+    });
+
+    if let Some(action) = action {
+        calculator.press(action, now);
     }
 }
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([760.0, 620.0]),
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([920.0, 680.0])
+            .with_min_inner_size([360.0, 560.0]),
         ..Default::default()
     };
 
     eframe::run_native(
-        "Mood Calc",
+        "Mood Calc — Cinematic Edition",
         options,
         Box::new(|_creation_context| Box::new(MoodCalc::default())),
     )
