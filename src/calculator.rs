@@ -150,6 +150,7 @@ impl Calculator {
                     } else {
                         self.expression = self.result.clone();
                     }
+
                     self.just_calculated = false;
                 }
 
@@ -160,7 +161,9 @@ impl Calculator {
                 self.dance_until = None;
             }
 
-            KeyAction::Equals => self.calculate(now),
+            KeyAction::Equals => {
+                self.calculate(now);
+            }
 
             _ => {
                 let value = action.value();
@@ -217,9 +220,9 @@ impl Calculator {
 
                 self.just_calculated = true;
 
-                let should_dance = should_dance(self.calculations);
+                let dance_now = should_dance(self.calculations);
 
-                if should_dance {
+                if dance_now {
                     self.dance_until = Some(now + 3.2);
                     self.message = "Correct answer! Tiny dance break!".to_owned();
                 } else {
