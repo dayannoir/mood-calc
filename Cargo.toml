@@ -3,6 +3,12 @@ name = "mood_calc"
 version = "0.1.0"
 edition = "2021"
 
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+
 [dependencies]
 eframe = "0.27.2"
 meval = "0.2.0"
