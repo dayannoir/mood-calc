@@ -595,13 +595,15 @@ fn draw_character(
             ],
             Stroke::new(3.0, ink),
         ),
-        Mood::Tired => painter.line_segment(
-            [
-                Pos2::new(cx - 10.0, mouth_y + 3.0),
-                Pos2::new(cx + 10.0, mouth_y + 3.0),
-            ],
-            Stroke::new(3.0, ink),
-        ),
+        Mood::Tired => {
+            painter.line_segment(
+                [
+                    Pos2::new(cx - 10.0, mouth_y + 3.0),
+                    Pos2::new(cx + 10.0, mouth_y + 3.0),
+                ],
+                Stroke::new(3.0, ink),
+            );
+        }
         Mood::Angry => draw_polyline(
             painter,
             &[
