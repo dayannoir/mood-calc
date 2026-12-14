@@ -6,7 +6,7 @@ mod character;
 use calculator::{Calculator, KeyAction, Mood};
 use character::CharacterRenderer;
 use eframe::egui::{
-    self, Align, Color32, FontId, Key, Layout, Pos2, Rect, Sense, Stroke, TextStyle, Vec2,
+    self, Align, Color32, FontId, Key, Layout, Pos2, Rect, Sense, Stroke, Vec2,
 };
 use std::time::Duration;
 
@@ -54,10 +54,9 @@ impl eframe::App for MoodCalc {
 
                 ui.vertical_centered(|ui| {
                     draw_header(ui, self.calculator.mood, dancing);
-
                     ui.add_space(8.0);
 
-                    if available.width < 690.0 {
+                    if available.x < 690.0 {
                         draw_mobile_layout(
                             ui,
                             &mut self.calculator,
@@ -109,7 +108,11 @@ fn draw_header(ui: &mut egui::Ui, mood: Mood, dancing: bool) {
         });
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let status = if dancing { "DANCING!" } else { mood.label() };
+            let status = if dancing {
+                "DANCING!"
+            } else {
+                mood.label()
+            };
 
             draw_glow_pill(ui, status, mood.color());
         });
@@ -124,18 +127,17 @@ fn draw_glow_pill(ui: &mut egui::Ui, text: &str, color: Color32) {
     );
 
     let desired = Vec2::new(galley.size().x + 28.0, 32.0);
-    let (rect, response) = ui.allocate_exact_size(desired, Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(desired, Sense::hover());
 
-    ui.painter().rect_filled(
-        rect,
-        16.0,
-        Color32::from_rgb(22, 28, 48),
-    );
+    ui.painter()
+        .rect_filled(rect, 16.0, Color32::from_rgb(22, 28, 48));
+
     ui.painter().rect_stroke(
         rect,
         16.0,
-        Stroke::new(1.0, color.gamma_multiply(0.65)),
+        Stroke::new(1.0_f32, color.gamma_multiply(0.65)),
     );
+
     ui.painter().circle_filled(
         rect.left_center() + Vec2::new(13.0, 0.0),
         4.0,
@@ -147,8 +149,6 @@ fn draw_glow_pill(ui: &mut egui::Ui, text: &str, color: Color32) {
         galley,
         Color32::WHITE,
     );
-
-    let _ = response;
 }
 
 fn draw_desktop_layout(
@@ -165,7 +165,7 @@ fn draw_desktop_layout(
             ui.add_space(2.0);
             draw_character_panel(ui, renderer, calculator, dancing, now);
             ui.add_space(10.0);
-            draw_message_panel(ui, calculator.mood);
+            draw_message_panel(ui, calculator);
         });
 
         ui.add_space(12.0);
@@ -199,7 +199,7 @@ fn draw_mobile_layout(
     });
 
     ui.add_space(9.0);
-    draw_message_panel(ui, calculator.mood);
+    draw_message_panel(ui, calculator);
     ui.add_space(9.0);
     draw_keypad(ui, calculator, now);
 }
@@ -252,29 +252,18 @@ fn draw_neon_frame(
         painter.rect_stroke(
             rect.expand(offset),
             22.0,
-            Stroke::new(2.0, color.gamma_multiply(alpha)),
+            Stroke::new(2.0_f32, color.gamma_multiply(alpha)),
         );
     }
 
     painter.rect_stroke(
         rect,
         22.0,
-        Stroke::new(1.5, color.gamma_multiply(0.75)),
+        Stroke::new(1.5_f32, color.gamma_multiply(0.75)),
     );
 }
 
-fn draw_message_panel(ui: &mut egui::Ui, mood: Mood) {
-    let text = ui.input(|input| input.pointer.press_time());
-    let _ = text;
-
-    let message = match mood {
-        Mood::Happy => "That was easy. I barely woke up.",
-        Mood::Thinking => "Wait... I'm pretending to be a genius.",
-        Mood::Tired => "My brain needs a coffee.",
-        Mood::Angry => "I want to speak to the math manager.",
-        Mood::Sad => "A negative answer. Mood checks out.",
-    };
-
+fn draw_message_panel(ui: &mut egui::Ui, calculator: &Calculator) {
     let height = 52.0;
 
     let (rect, _) = ui.allocate_exact_size(
@@ -282,21 +271,22 @@ fn draw_message_panel(ui: &mut egui::Ui, mood: Mood) {
         Sense::hover(),
     );
 
-    ui.painter().rect_filled(
-        rect,
-        13.0,
-        Color32::from_rgb(20, 26, 46),
-    );
+    ui.painter()
+        .rect_filled(rect, 13.0, Color32::from_rgb(20, 26, 46));
+
     ui.painter().rect_stroke(
         rect,
         13.0,
-        Stroke::new(1.0, mood.color().gamma_multiply(0.42)),
+        Stroke::new(
+            1.0_f32,
+            calculator.mood.color().gamma_multiply(0.42),
+        ),
     );
 
     ui.painter().text(
         rect.left_center() + Vec2::new(15.0, 0.0),
-        Align2::left_center(),
-        message,
+        Align::left_center(),
+        calculator.message.as_str(),
         FontId::proportional(13.0),
         Color32::from_rgb(205, 213, 235),
     );
@@ -306,19 +296,15 @@ fn draw_display_panel(ui: &mut egui::Ui, calculator: &Calculator) {
     let width = ui.available_width().min(430.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 132.0), Sense::hover());
 
-    ui.painter().rect_filled(
-        rect,
-        20.0,
-        Color32::from_rgb(11, 17, 32),
-    );
+    ui.painter()
+        .rect_filled(rect, 20.0, Color32::from_rgb(11, 17, 32));
 
     ui.painter().rect_stroke(
         rect,
         20.0,
-        Stroke::new(1.0, Color32::from_rgb(67, 83, 121)),
+        Stroke::new(1.0_f32, Color32::from_rgb(67, 83, 121)),
     );
 
-    // Glass reflection.
     ui.painter().rect_filled(
         Rect::from_min_max(
             rect.left_top() + Vec2::new(7.0, 7.0),
@@ -342,7 +328,7 @@ fn draw_display_panel(ui: &mut egui::Ui, calculator: &Calculator) {
 
     ui.painter().text(
         rect.left_top() + Vec2::new(19.0, 18.0),
-        Align2::left_top(),
+        Align::left_top(),
         expression,
         FontId::proportional(20.0),
         Color32::from_rgb(148, 163, 197),
@@ -350,7 +336,7 @@ fn draw_display_panel(ui: &mut egui::Ui, calculator: &Calculator) {
 
     ui.painter().text(
         rect.right_bottom() + Vec2::new(-18.0, -15.0),
-        Align2::right_bottom(),
+        Align::right_bottom(),
         answer,
         FontId::proportional(38.0),
         Color32::from_rgb(255, 214, 104),
@@ -362,45 +348,6 @@ fn draw_keypad(
     calculator: &mut Calculator,
     now: f64,
 ) {
-    let rows = [
-        [
-            KeyAction::Clear,
-            KeyAction::Backspace,
-            KeyAction::OpenParen,
-            KeyAction::CloseParen,
-            KeyAction::Power,
-        ],
-        [
-            KeyAction::Digit('7'),
-            KeyAction::Digit('8'),
-            KeyAction::Digit('9'),
-            KeyAction::Divide,
-            KeyAction::Percent,
-        ],
-        [
-            KeyAction::Digit('4'),
-            KeyAction::Digit('5'),
-            KeyAction::Digit('6'),
-            KeyAction::Multiply,
-            KeyAction::Decimal,
-        ],
-        [
-            KeyAction::Digit('1'),
-            KeyAction::Digit('2'),
-            KeyAction::Digit('3'),
-            KeyAction::Subtract,
-            KeyAction::Equals,
-        ],
-        [
-            KeyAction::Digit('0'),
-            KeyAction::Digit('0'),
-            KeyAction::Digit('0'),
-            KeyAction::Add,
-            KeyAction::Equals,
-        ],
-    ];
-
-    // Remove percent until it is implemented safely.
     let rows = [
         [
             KeyAction::Clear,
@@ -455,6 +402,7 @@ fn draw_keypad(
 
 fn draw_3d_button(ui: &mut egui::Ui, action: KeyAction) -> bool {
     let label = action.label();
+
     let color = match action {
         KeyAction::Clear => Color32::from_rgb(137, 77, 187),
         KeyAction::Backspace => Color32::from_rgb(92, 91, 174),
@@ -476,7 +424,6 @@ fn draw_3d_button(ui: &mut egui::Ui, action: KeyAction) -> bool {
     let hovered = response.hovered();
     let depth = if pressed { 2.0 } else { 5.0 };
 
-    // 3D bottom shadow.
     ui.painter().rect_filled(
         Rect::from_min_max(
             rect.left_bottom() - Vec2::new(0.0, depth),
@@ -486,7 +433,6 @@ fn draw_3d_button(ui: &mut egui::Ui, action: KeyAction) -> bool {
         color.gamma_multiply(0.38),
     );
 
-    // Button face.
     let face_color = if pressed {
         color.gamma_multiply(0.78)
     } else if hovered {
@@ -501,7 +447,7 @@ fn draw_3d_button(ui: &mut egui::Ui, action: KeyAction) -> bool {
         rect,
         10.0,
         Stroke::new(
-            1.0,
+            1.0_f32,
             if hovered {
                 Color32::from_white_alpha(80)
             } else {
@@ -510,7 +456,6 @@ fn draw_3d_button(ui: &mut egui::Ui, action: KeyAction) -> bool {
         ),
     );
 
-    // Top gloss.
     ui.painter().rect_filled(
         Rect::from_min_max(
             rect.left_top() + Vec2::new(3.0, 3.0),
@@ -522,7 +467,7 @@ fn draw_3d_button(ui: &mut egui::Ui, action: KeyAction) -> bool {
 
     ui.painter().text(
         rect.center(),
-        Align2::centered(),
+        Align::centered(),
         label,
         FontId::proportional(19.0),
         Color32::WHITE,
@@ -560,9 +505,8 @@ fn handle_keyboard(
                     Key::Num9 => Some(KeyAction::Digit('9')),
                     Key::Plus => Some(KeyAction::Add),
                     Key::Minus => Some(KeyAction::Subtract),
-                    Key::Asterisk => Some(KeyAction::Multiply),
                     Key::Slash => Some(KeyAction::Divide),
-                    Key::NumDecimal => Some(KeyAction::Decimal),
+                    Key::Period => Some(KeyAction::Decimal),
                     Key::Enter | Key::Equals => Some(KeyAction::Equals),
                     Key::Backspace => Some(KeyAction::Backspace),
                     Key::Delete | Key::Escape => Some(KeyAction::Clear),
