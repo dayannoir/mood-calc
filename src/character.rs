@@ -3,7 +3,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 use std::f32::consts::TAU;
 
 pub struct Particle {
-    pub position: Vec2,
+    pub position: Pos2,
     pub velocity: Vec2,
     pub color: Color32,
     pub life: f32,
@@ -26,10 +26,12 @@ impl Default for CharacterRenderer {
 
 impl CharacterRenderer {
     pub fn update(&mut self, time: f64, dancing: bool) {
+        let delta = 0.016_f32;
+
         for particle in &mut self.particles {
-            particle.life -= 0.016;
-            particle.position += particle.velocity;
-            particle.velocity.y += 0.08;
+            particle.life -= delta;
+            particle.position += particle.velocity * delta * 60.0;
+            particle.velocity.y += 0.08 * delta * 60.0;
             particle.velocity.x *= 0.992;
         }
 
@@ -55,7 +57,7 @@ impl CharacterRenderer {
             let speed = 1.2 + (index % 2) as f32 * 0.6;
 
             self.particles.push(Particle {
-                position: Vec2::new(140.0, 105.0),
+                position: Pos2::new(140.0, 105.0),
                 velocity: Vec2::new(angle.cos() * speed, angle.sin() * speed - 0.5),
                 color: colors[index % colors.len()],
                 life: 1.5,
@@ -99,10 +101,11 @@ fn draw_stage(
 
     for index in 0..steps {
         let t = index as f32 / (steps - 1) as f32;
-        let color = gradient_top.lerp_to_gamma(gradient_bottom, t);
+        let color = blend_color(gradient_top, gradient_bottom, t);
 
         let y = rect.top() + rect.height() * t;
-        let next_y = rect.top() + rect.height() * (index + 1) as f32 / steps as f32;
+        let next_y =
+            rect.top() + rect.height() * (index + 1) as f32 / steps as f32;
 
         painter.rect_filled(
             Rect::from_min_max(
@@ -114,21 +117,21 @@ fn draw_stage(
         );
     }
 
-    // Soft moving glow behind the character.
     let glow_center = Pos2::new(
         rect.center().x,
-        rect.center().y - 12.0 + (time * 1.8).sin() * 4.0,
+        rect.center().y - 12.0 + ((time as f32 * 1.8).sin() * 4.0),
     );
 
     for radius in [92.0_f32, 72.0, 52.0] {
         painter.circle_filled(
             glow_center,
             radius,
-            mood.color().gamma_multiply(if dancing { 0.07 } else { 0.035 }),
+            mood
+                .color()
+                .gamma_multiply(if dancing { 0.07 } else { 0.035 }),
         );
     }
 
-    // Stage floor.
     let floor_y = rect.bottom() - 34.0;
 
     painter.rect_filled(
@@ -148,10 +151,11 @@ fn draw_stage(
         Stroke::new(1.0, mood.color().gamma_multiply(0.35)),
     );
 
-    // Small stage lights.
     for index in 0..5 {
         let x = rect.left() + 27.0 + index as f32 * 48.0;
-        let y = rect.top() + 18.0 + ((time * 2.0 + index as f32) % 8.0);
+        let y = rect.top()
+            + 18.0
+            + ((time as f32 * 2.0 + index as f32) % 8.0);
 
         painter.circle_filled(
             Pos2::new(x, y),
@@ -159,6 +163,17 @@ fn draw_stage(
             Color32::from_rgb(255, 228, 147).gamma_multiply(0.55),
         );
     }
+}
+
+fn blend_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+
+    Color32::from_rgba_unmultiplied(
+        (a.r() as f32 * (1.0 - t) + b.r() as f32 * t) as u8,
+        (a.g() as f32 * (1.0 - t) + b.g() as f32 * t) as u8,
+        (a.b() as f32 * (1.0 - t) + b.b() as f32 * t) as u8,
+        (a.a() as f32 * (1.0 - t) + b.a() as f32 * t) as u8,
+    )
 }
 
 fn draw_character(
@@ -170,20 +185,21 @@ fn draw_character(
 ) {
     let cx = rect.center().x;
     let floor_y = rect.bottom() - 43.0;
+    let t = time as f32;
 
     let bounce = if dancing {
-        (time * 9.0).sin().abs() * 9.0
+        (t * 9.0).sin().abs() * 9.0
     } else {
-        (time * 1.9).sin() * 1.8
+        (t * 1.9).sin() * 1.8
     };
 
     let sway = if dancing {
-        (time * 4.6).sin() * 5.0
+        (t * 4.6).sin() * 5.0
     } else {
-        (time * 1.1).sin() * 1.2
+        (t * 1.1).sin() * 1.2
     };
 
-    let breathing = (time * 2.3).sin() * 1.3;
+    let breathing = (t * 2.3).sin() * 1.3;
     let body_y = floor_y - 93.0 - bounce;
     let head = Pos2::new(cx + sway, body_y - 72.0 - breathing);
 
@@ -198,21 +214,20 @@ fn draw_character(
     let shoes = Color32::from_rgb(43, 42, 61);
     let white = Color32::from_rgb(255, 252, 247);
 
-    // Ground shadow.
     let shadow_width = 92.0 - bounce * 1.8;
 
-    painter.ellipse_filled(
+    painter.ellipse(
         Rect::from_center_size(
             Pos2::new(cx, floor_y + 4.0),
             Vec2::new(shadow_width, 13.0),
         ),
         Color32::from_black_alpha(80),
+        Stroke::NONE,
     );
 
-    // Legs and shoes.
     let leg_spread = 18.0 + sway * 0.35;
     let kick = if dancing {
-        (time * 9.0).sin() * 12.0
+        (t * 9.0).sin() * 12.0
     } else {
         0.0
     };
@@ -240,12 +255,10 @@ fn draw_character(
     );
 
     painter.line_segment(
-        [
-            left_foot,
-            Pos2::new(left_foot.x - 10.0, left_foot.y),
-        ],
+        [left_foot, Pos2::new(left_foot.x - 10.0, left_foot.y)],
         Stroke::new(10.0, shoes),
     );
+
     painter.line_segment(
         [
             right_foot,
@@ -254,18 +267,14 @@ fn draw_character(
         Stroke::new(10.0, shoes),
     );
 
-    // Body with highlight and shadow.
     let body_width = 70.0 + breathing;
     let body_rect = Rect::from_center_size(
         Pos2::new(cx + sway * 0.4, body_y),
         Vec2::new(body_width, 79.0),
     );
 
-    painter.rect_filled(
-        body_rect,
-        21.0,
-        shirt,
-    );
+    painter.rect_filled(body_rect, 21.0, shirt);
+
     painter.rect_filled(
         Rect::from_min_max(
             Pos2::new(body_rect.right() - 17.0, body_rect.top() + 3.0),
@@ -274,25 +283,25 @@ fn draw_character(
         8.0,
         shirt_dark.gamma_multiply(0.75),
     );
+
     painter.rect_stroke(
         body_rect,
         21.0,
         Stroke::new(2.0, Color32::from_rgb(154, 211, 255)),
     );
 
-    // Shirt icon.
     painter.circle_filled(
         Pos2::new(cx + sway * 0.4, body_y + 1.0),
         9.0,
         Color32::from_rgb(255, 220, 103),
     );
+
     painter.circle_stroke(
         Pos2::new(cx + sway * 0.4, body_y + 1.0),
         9.0,
         Stroke::new(1.5, Color32::from_rgb(255, 245, 177)),
     );
 
-    // Neck.
     painter.rect_filled(
         Rect::from_center_size(
             Pos2::new(head.x, head.y + 38.0),
@@ -302,14 +311,13 @@ fn draw_character(
         skin_shadow,
     );
 
-    // Arms.
     let left_arm = Pos2::new(cx - 31.0 + sway * 0.3, body_y - 15.0);
     let right_arm = Pos2::new(cx + 31.0 + sway * 0.3, body_y - 15.0);
 
     let left_hand = if dancing {
         Pos2::new(
             cx - 66.0 + sway,
-            body_y - 51.0 + (time * 9.0).sin() * 18.0,
+            body_y - 51.0 + (t * 9.0).sin() * 18.0,
         )
     } else {
         Pos2::new(cx - 55.0, body_y + 29.0)
@@ -318,7 +326,7 @@ fn draw_character(
     let right_hand = if dancing {
         Pos2::new(
             cx + 66.0 + sway,
-            body_y - 51.0 - (time * 9.0).sin() * 18.0,
+            body_y - 51.0 - (t * 9.0).sin() * 18.0,
         )
     } else {
         Pos2::new(cx + 55.0, body_y + 29.0)
@@ -336,22 +344,15 @@ fn draw_character(
     painter.circle_filled(left_hand, 7.0, skin);
     painter.circle_filled(right_hand, 7.0, skin);
 
-    // Hair behind the head.
     painter.circle_filled(
         Pos2::new(head.x - 5.0, head.y + 4.0),
         46.0,
         hair,
     );
 
-    // Face.
     painter.circle_filled(head, 43.0, skin);
-    painter.circle_stroke(
-        head,
-        43.0,
-        Stroke::new(2.0, skin_shadow),
-    );
+    painter.circle_stroke(head, 43.0, Stroke::new(2.0, skin_shadow));
 
-    // Hair cap.
     painter.rect_filled(
         Rect::from_center_size(
             Pos2::new(head.x, head.y - 28.0),
@@ -366,26 +367,27 @@ fn draw_character(
         16.0,
         hair,
     );
+
     painter.circle_filled(
         Pos2::new(head.x + 28.0, head.y - 20.0),
         16.0,
         hair,
     );
 
-    // Hair shine.
-    painter.arc(
-        Rect::from_center_size(
-            Pos2::new(head.x + 5.0, head.y - 31.0),
-            Vec2::new(42.0, 18.0),
-        ),
-        3.85,
-        5.55,
+    // A small hair highlight made from connected line segments.
+    draw_polyline(
+        painter,
+        &[
+            Pos2::new(head.x - 12.0, head.y - 37.0),
+            Pos2::new(head.x - 3.0, head.y - 40.0),
+            Pos2::new(head.x + 8.0, head.y - 38.0),
+        ],
         Stroke::new(3.0, hair_light),
     );
 
-    // Eyes.
     let eye_y = head.y - 2.0;
     let blink = time.rem_euclid(4.3) < 0.13;
+
     let pupil_shift = if mood == Mood::Thinking {
         3.0
     } else if mood == Mood::Angry {
@@ -427,7 +429,6 @@ fn draw_character(
     draw_brows(painter, head, mood, eye_y, ink);
     draw_mouth(painter, head, mood, dancing, time, ink);
 
-    // Emotional extras.
     match mood {
         Mood::Happy => {
             painter.circle_filled(
@@ -441,6 +442,7 @@ fn draw_character(
                 Color32::from_rgb(255, 137, 151).gamma_multiply(0.75),
             );
         }
+
         Mood::Thinking => {
             painter.circle_stroke(
                 Pos2::new(head.x + 44.0, head.y - 43.0),
@@ -453,6 +455,7 @@ fn draw_character(
                 mood.color(),
             );
         }
+
         Mood::Tired => {
             painter.line_segment(
                 [
@@ -469,18 +472,24 @@ fn draw_character(
                 Stroke::new(3.0, ink),
             );
         }
-        Mood::Angry => {
-            let pulse = 0.5 + (time * 8.0).sin() * 0.5;
 
-            painter.circle_stroke(
+        Mood::Angry => {
+            let pulse = 0.5 + (t * 8.0).sin() * 0.5;
+
+            painter.add(egui::Shape::rect(
                 Rect::from_center_size(
                     Pos2::new(head.x, head.y - 51.0),
                     Vec2::new(48.0, 14.0),
                 ),
-                2.0,
-                Stroke::new(2.5, mood.color().gamma_multiply(0.6 + pulse * 0.4)),
-            );
+                Stroke::new(
+                    2.5,
+                    mood
+                        .color()
+                        .gamma_multiply(0.6 + pulse * 0.4),
+                ),
+            ));
         }
+
         Mood::Sad => {
             painter.circle_filled(
                 Pos2::new(head.x - 14.0, head.y + 13.0),
@@ -505,25 +514,27 @@ fn draw_brows(
 ) {
     match mood {
         Mood::Happy => {
-            painter.arc(
-                Rect::from_center_size(
-                    Pos2::new(head.x - 15.0, eye_y - 11.0),
-                    Vec2::new(22.0, 12.0),
-                ),
-                3.25,
-                5.95,
+            draw_polyline(
+                painter,
+                &[
+                    Pos2::new(head.x - 24.0, eye_y - 10.0),
+                    Pos2::new(head.x - 15.0, eye_y - 15.0),
+                    Pos2::new(head.x - 7.0, eye_y - 11.0),
+                ],
                 Stroke::new(2.6, ink),
             );
-            painter.arc(
-                Rect::from_center_size(
-                    Pos2::new(head.x + 15.0, eye_y - 11.0),
-                    Vec2::new(22.0, 12.0),
-                ),
-                3.25,
-                5.95,
+
+            draw_polyline(
+                painter,
+                &[
+                    Pos2::new(head.x + 7.0, eye_y - 11.0),
+                    Pos2::new(head.x + 15.0, eye_y - 15.0),
+                    Pos2::new(head.x + 24.0, eye_y - 10.0),
+                ],
                 Stroke::new(2.6, ink),
             );
         }
+
         Mood::Thinking => {
             painter.line_segment(
                 [
@@ -540,6 +551,7 @@ fn draw_brows(
                 Stroke::new(3.0, ink),
             );
         }
+
         Mood::Tired => {
             painter.line_segment(
                 [
@@ -556,6 +568,7 @@ fn draw_brows(
                 Stroke::new(3.0, ink),
             );
         }
+
         Mood::Angry => {
             painter.line_segment(
                 [
@@ -572,6 +585,7 @@ fn draw_brows(
                 Stroke::new(3.6, ink),
             );
         }
+
         Mood::Sad => {
             painter.line_segment(
                 [
@@ -600,11 +614,12 @@ fn draw_mouth(
     ink: Color32,
 ) {
     let mouth_y = head.y + 20.0;
+    let t = time as f32;
 
     match mood {
         Mood::Happy => {
             let smile = if dancing {
-                10.0 + (time * 9.0).sin() * 2.0
+                10.0 + (t * 9.0).sin() * 2.0
             } else {
                 8.0
             };
@@ -621,6 +636,7 @@ fn draw_mouth(
                 Stroke::new(3.0, ink),
             );
         }
+
         Mood::Thinking => {
             draw_polyline(
                 painter,
@@ -633,6 +649,7 @@ fn draw_mouth(
                 Stroke::new(3.0, ink),
             );
         }
+
         Mood::Tired => {
             painter.line_segment(
                 [
@@ -642,6 +659,7 @@ fn draw_mouth(
                 Stroke::new(3.0, ink),
             );
         }
+
         Mood::Angry => {
             draw_polyline(
                 painter,
@@ -654,6 +672,7 @@ fn draw_mouth(
                 Stroke::new(3.0, ink),
             );
         }
+
         Mood::Sad => {
             draw_polyline(
                 painter,
