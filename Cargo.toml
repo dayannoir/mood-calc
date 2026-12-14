@@ -1,0 +1,9 @@
+[package]
+name = "mood_calc"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+eframe = "0.27.2"
+meval = "0.2.0"
+rand = "0.8.5"
