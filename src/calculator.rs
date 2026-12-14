@@ -217,10 +217,9 @@ impl Calculator {
 
                 self.just_calculated = true;
 
-                let should_dance =
-                    self.calculations % 6 == 0 || random::<u8>() % 7 == 0;
+                let should_dance = should_dance(self.calculations);
 
-                if should_dane() {
+                if should_dance {
                     self.dance_until = Some(now + 3.2);
                     self.message = "Correct answer! Tiny dance break!".to_owned();
                 } else {
@@ -239,9 +238,8 @@ impl Calculator {
     }
 }
 
-// Kept separate to make the celebration rule easy to adjust later.
-fn should_dane() -> bool {
-    true
+fn should_dance(calculations: u32) -> bool {
+    calculations % 6 == 0 || random::<u8>() % 7 == 0
 }
 
 pub fn format_number(value: f64) -> String {
